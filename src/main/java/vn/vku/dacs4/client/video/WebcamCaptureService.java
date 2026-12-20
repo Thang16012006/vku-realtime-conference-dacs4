@@ -15,14 +15,17 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.util.Base64;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
  * Dịch vụ thu hình Webcam thời gian thực sử dụng OpenCV (org.openpnp:opencv).
- * Hoạt động ổn định trên Windows 11 (DirectShow/MSMF), Linux Ubuntu (V4L2) và macOS.
- * Tự động thu phóng 320x240, lật gương tự nhiên, nén JPEG nhẹ và phát trực tiếp (~10 FPS).
+ * Mở, đọc khung hình và giải phóng VideoCapture trên CÙNG MỘT LUỒNG duy nhất để tương thích
+ * tuyệt đối với COM/DirectShow trên Windows 11, V4L2 trên Ubuntu và AVFoundation trên macOS.
  */
 public class WebcamCaptureService {
     private static final Logger LOGGER = Logger.getLogger(WebcamCaptureService.class.getName());
@@ -41,7 +44,6 @@ public class WebcamCaptureService {
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private Thread captureThread;
-    private VideoCapture capture;
 
     private static synchronized boolean ensureOpenCvLoaded() {
         if (opencvLoaded) return true;
@@ -67,99 +69,72 @@ public class WebcamCaptureService {
             return false;
         }
 
-        VideoCapture vc = openBestCamera();
-        if (vc == null || !vc.isOpened()) {
+        running.set(true);
+        CountDownLatch readyLatch = new CountDownLatch(1);
+        AtomicBoolean openedOk = new AtomicBoolean(false);
+        AtomicReference<String> initError = new AtomicReference<>(null);
+
+        captureThread = new Thread(() -> runSingleThreadCapture(listener, readyLatch, openedOk, initError), "Webcam-Capture-Thread");
+        captureThread.setDaemon(true);
+        captureThread.start();
+
+        try {
+            readyLatch.await(8, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {}
+
+        if (!openedOk.get()) {
+            running.set(false);
+            String err = initError.get();
             if (listener != null) {
-                listener.onError("Không tìm thấy Webcam trên thiết bị (hoặc Webcam đang bị ứng dụng khác chiếm giữ / chưa cấp quyền Camera trong Windows Settings).");
+                listener.onError(err != null ? err
+                        : "Không thể mở Webcam trên thiết bị (có thể đang bị ứng dụng khác chiếm giữ hoặc chưa bật quyền Camera trong Windows Settings).");
             }
             return false;
         }
-
-        vc.set(Videoio.CAP_PROP_FRAME_WIDTH, 640);
-        vc.set(Videoio.CAP_PROP_FRAME_HEIGHT, 480);
-
-        this.capture = vc;
-        this.running.set(true);
-
-        captureThread = new Thread(() -> captureLoop(listener), "Webcam-Capture-Thread");
-        captureThread.setDaemon(true);
-        captureThread.start();
         return true;
     }
 
-    private VideoCapture openBestCamera() {
-        boolean isWindows = System.getProperty("os.name", "").toLowerCase().contains("win");
-        int[] backends = isWindows
-                ? new int[]{Videoio.CAP_DSHOW, Videoio.CAP_MSMF, Videoio.CAP_ANY}
-                : new int[]{Videoio.CAP_V4L2, Videoio.CAP_ANY};
-
-        for (int backend : backends) {
-            try {
-                VideoCapture vc = new VideoCapture(0, backend);
-                if (vc.isOpened()) {
-                    // Đọc thử 1 khung hình để chắc chắn camera thực sự trả ảnh
-                    Mat testMat = new Mat();
-                    boolean ok = false;
-                    for (int attempt = 0; attempt < 5; attempt++) {
-                        if (vc.read(testMat) && !testMat.empty()) {
-                            ok = true;
-                            break;
-                        }
-                        try { Thread.sleep(60); } catch (InterruptedException ignored) {}
-                    }
-                    testMat.release();
-                    if (ok) {
-                        LOGGER.info("Đã mở Webcam thành công bằng backend: " + backend);
-                        return vc;
-                    }
-                    vc.release();
-                }
-            } catch (Throwable ignored) {}
-        }
-        return null;
-    }
-
-    private void captureLoop(FrameListener listener) {
+    private void runSingleThreadCapture(FrameListener listener, CountDownLatch readyLatch,
+                                        AtomicBoolean openedOk, AtomicReference<String> initError) {
+        VideoCapture vc = null;
         Mat rawFrame = new Mat();
         Mat flippedFrame = new Mat();
         Mat resizedFrame = new Mat();
         MatOfByte jpegBuffer = new MatOfByte();
         MatOfInt encodeParams = new MatOfInt(Imgcodecs.IMWRITE_JPEG_QUALITY, JPEG_QUALITY);
 
-        int consecutiveFailures = 0;
-
         try {
-            while (running.get() && capture != null && capture.isOpened()) {
+            vc = openBestCameraOnCurrentThread(rawFrame);
+            if (vc == null) {
+                initError.set("Không tìm thấy Webcam hoạt động (hãy kiểm tra công tắc che camera / quyền Camera trong Windows Settings).");
+                readyLatch.countDown();
+                return;
+            }
+
+            openedOk.set(true);
+            readyLatch.countDown();
+
+            // Phát ngay khung hình đầu tiên vừa đọc thành công
+            emitFrame(rawFrame, flippedFrame, resizedFrame, jpegBuffer, encodeParams, listener);
+
+            int consecutiveFailures = 0;
+            while (running.get() && vc.isOpened()) {
                 long t0 = System.currentTimeMillis();
 
-                if (!capture.read(rawFrame) || rawFrame.empty()) {
+                if (!vc.read(rawFrame) || rawFrame.empty()) {
                     consecutiveFailures++;
-                    if (consecutiveFailures > 25) {
-                        if (listener != null) {
+                    if (consecutiveFailures > 30) {
+                        if (listener != null && running.get()) {
                             listener.onError("Mất tín hiệu hình ảnh từ Webcam!");
                         }
                         break;
                     }
-                    Thread.sleep(50);
+                    Thread.sleep(40);
                     continue;
                 }
                 consecutiveFailures = 0;
 
-                // Lật gương ngang như Google Meet / Zoom
-                Core.flip(rawFrame, flippedFrame, 1);
-
-                // Thu phóng về 320x240 sắc nét & tiết kiệm băng thông
-                Imgproc.resize(flippedFrame, resizedFrame, new Size(FRAME_WIDTH, FRAME_HEIGHT), 0, 0, Imgproc.INTER_AREA);
-
-                // Nén thành JPEG byte[]
-                if (Imgcodecs.imencode(".jpg", resizedFrame, jpegBuffer, encodeParams)) {
-                    byte[] jpegBytes = jpegBuffer.toArray();
-                    String base64 = Base64.getEncoder().encodeToString(jpegBytes);
-                    BufferedImage img = ImageIO.read(new ByteArrayInputStream(jpegBytes));
-                    if (img != null && listener != null && running.get()) {
-                        listener.onFrameCaptured(img, base64);
-                    }
-                }
+                emitFrame(rawFrame, flippedFrame, resizedFrame, jpegBuffer, encodeParams, listener);
 
                 long elapsed = System.currentTimeMillis() - t0;
                 long sleepMs = Math.max(15, FRAME_INTERVAL_MS - elapsed);
@@ -168,34 +143,79 @@ public class WebcamCaptureService {
         } catch (InterruptedException ignored) {
         } catch (Throwable e) {
             LOGGER.log(Level.WARNING, "Lỗi trong vòng lặp thu hình Webcam", e);
+            if (!openedOk.get()) {
+                initError.set("Lỗi Webcam: " + e.getMessage());
+                readyLatch.countDown();
+            }
         } finally {
+            running.set(false);
             rawFrame.release();
             flippedFrame.release();
             resizedFrame.release();
             jpegBuffer.release();
             encodeParams.release();
-            releaseCamera();
+            if (vc != null) {
+                try { vc.release(); } catch (Throwable ignored) {}
+            }
         }
+    }
+
+    private VideoCapture openBestCameraOnCurrentThread(Mat firstFrameOut) {
+        boolean isWindows = System.getProperty("os.name", "").toLowerCase().contains("win");
+        int[] backends = isWindows
+                ? new int[]{Videoio.CAP_DSHOW, Videoio.CAP_MSMF, Videoio.CAP_ANY}
+                : new int[]{Videoio.CAP_V4L2, Videoio.CAP_ANY};
+
+        for (int backend : backends) {
+            VideoCapture vc = null;
+            try {
+                vc = new VideoCapture(0, backend);
+                if (vc.isOpened()) {
+                    // Đợi camera khởi động cảm biến và lấy frame đầu tiên
+                    for (int attempt = 0; attempt < 15 && running.get(); attempt++) {
+                        if (vc.read(firstFrameOut) && !firstFrameOut.empty()) {
+                            LOGGER.info("Đã mở Webcam thành công bằng backend=" + backend
+                                    + " (" + firstFrameOut.cols() + "x" + firstFrameOut.rows() + ")");
+                            return vc;
+                        }
+                        Thread.sleep(80);
+                    }
+                }
+            } catch (Throwable ignored) {}
+            if (vc != null) {
+                try { vc.release(); } catch (Throwable ignored) {}
+            }
+        }
+        return null;
+    }
+
+    private void emitFrame(Mat rawFrame, Mat flippedFrame, Mat resizedFrame,
+                           MatOfByte jpegBuffer, MatOfInt encodeParams, FrameListener listener) {
+        try {
+            if (rawFrame.empty() || !running.get()) return;
+            Core.flip(rawFrame, flippedFrame, 1);
+            Imgproc.resize(flippedFrame, resizedFrame, new Size(FRAME_WIDTH, FRAME_HEIGHT), 0, 0, Imgproc.INTER_AREA);
+
+            if (Imgcodecs.imencode(".jpg", resizedFrame, jpegBuffer, encodeParams)) {
+                byte[] jpegBytes = jpegBuffer.toArray();
+                String base64 = Base64.getEncoder().encodeToString(jpegBytes);
+                BufferedImage img = ImageIO.read(new ByteArrayInputStream(jpegBytes));
+                if (img != null && listener != null && running.get()) {
+                    listener.onFrameCaptured(img, base64);
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     public void stop() {
         running.set(false);
-        if (captureThread != null) {
-            captureThread.interrupt();
+        Thread t = captureThread;
+        captureThread = null;
+        if (t != null) {
+            t.interrupt();
             try {
-                captureThread.join(600);
+                t.join(1000);
             } catch (InterruptedException ignored) {}
-            captureThread = null;
-        }
-        releaseCamera();
-    }
-
-    private synchronized void releaseCamera() {
-        if (capture != null) {
-            try {
-                capture.release();
-            } catch (Throwable ignored) {}
-            capture = null;
         }
     }
 
