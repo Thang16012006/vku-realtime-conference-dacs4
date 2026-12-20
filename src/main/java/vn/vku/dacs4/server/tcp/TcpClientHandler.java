@@ -83,6 +83,7 @@ public class TcpClientHandler implements Runnable {
             case CHAT_MESSAGE -> handleChatMessage(msg);
             case STATE_CHANGE -> handleStateChange(msg);
             case SCREEN_FRAME -> handleScreenFrame(msg);
+            case VIDEO_FRAME -> handleVideoFrame(msg);
             case HOST_COMMAND -> handleHostCommand(msg);
             case POLL_CREATE -> handlePollCreate(msg);
             case POLL_VOTE -> handlePollVote(msg);
@@ -248,6 +249,12 @@ public class TcpClientHandler implements Runnable {
     private void handleScreenFrame(ProtocolMessage msg) {
         if (roomId == null || participant == null) return;
         server.broadcastToRoom(roomId, msg, userId);
+    }
+
+    private void handleVideoFrame(ProtocolMessage msg) {
+        if (roomId == null || participant == null) return;
+        ProtocolMessage relay = new ProtocolMessage(MessageType.VIDEO_FRAME, roomId, userId, msg.getPayload());
+        server.broadcastToRoom(roomId, relay, userId);
     }
 
     private void handleHostCommand(ProtocolMessage msg) {

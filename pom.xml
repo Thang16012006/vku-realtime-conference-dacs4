@@ -49,6 +49,13 @@
             <version>1.7.36</version>
         </dependency>
 
+        <!-- OpenCV hỗ trợ thu hình Webcam vật lý đa nền tảng (Windows/Linux/macOS) -->
+        <dependency>
+            <groupId>org.openpnp</groupId>
+            <artifactId>opencv</artifactId>
+            <version>4.9.0-0</version>
+        </dependency>
+
         <!-- Kiểm thử tự động JUnit 5 -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

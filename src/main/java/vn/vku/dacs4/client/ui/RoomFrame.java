@@ -5,6 +5,7 @@ import vn.vku.dacs4.client.audio.AudioPlaybackService;
 import vn.vku.dacs4.client.network.TcpSignalingClient;
 import vn.vku.dacs4.client.network.TranslatorService;
 import vn.vku.dacs4.client.network.UdpMediaClient;
+import vn.vku.dacs4.client.video.WebcamCaptureService;
 import vn.vku.dacs4.common.model.ChatMessage;
 import vn.vku.dacs4.common.model.Participant;
 import vn.vku.dacs4.common.model.PollData;
@@ -26,6 +27,8 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -74,7 +77,13 @@ public class RoomFrame extends JFrame implements TcpSignalingClient.SignalingLis
     // Toolbar UI
     private JButton btnMicToggle;
     private JButton btnCamToggle;
-    private boolean isCamActive = false;
+    private volatile boolean isCamActive = false;
+    private final WebcamCaptureService webcamService = new WebcamCaptureService();
+    private final ExecutorService videoDecodePool = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "Video-Decode-Thread");
+        t.setDaemon(true);
+        return t;
+    });
     private JButton btnScreenShare;
     private JButton btnPoll;
     private JButton btnQos;
@@ -567,18 +576,74 @@ public class RoomFrame extends JFrame implements TcpSignalingClient.SignalingLis
     }
 
     private void toggleCam() {
-        isCamActive = !isCamActive;
-        btnCamToggle.setText(isCamActive ? LanguageManager.get("room.cam_on") : LanguageManager.get("room.cam_off"));
-        btnCamToggle.setBackground(isCamActive ? new Color(14, 165, 233) : new Color(71, 85, 105));
+        if (!isCamActive) {
+            btnCamToggle.setEnabled(false);
+            btnCamToggle.setText("⏳ Đang mở Cam...");
+            new Thread(() -> {
+                boolean started = webcamService.start(new WebcamCaptureService.FrameListener() {
+                    @Override
+                    public void onFrameCaptured(BufferedImage image, String base64Jpeg) {
+                        SwingUtilities.invokeLater(() -> {
+                            ParticipantCard selfCard = cardMap.get(selfUserId);
+                            if (selfCard != null && isCamActive) {
+                                selfCard.setVideoFrame(image);
+                            }
+                        });
+                        tcpClient.sendVideoFrame(base64Jpeg);
+                    }
 
-        tcpClient.sendStateChange(captureService.isMuted(), !isCamActive);
+                    @Override
+                    public void onError(String message) {
+                        SwingUtilities.invokeLater(() -> {
+                            stopWebcam();
+                            JOptionPane.showMessageDialog(RoomFrame.this, message, "Webcam", JOptionPane.WARNING_MESSAGE);
+                        });
+                    }
+                });
 
-        Participant self = participantMap.get(selfUserId);
-        if (self != null) {
-            self.setCamMuted(!isCamActive);
-            ParticipantCard card = cardMap.get(selfUserId);
-            if (card != null) card.updateState(self);
+                SwingUtilities.invokeLater(() -> {
+                    btnCamToggle.setEnabled(true);
+                    if (started) {
+                        isCamActive = true;
+                        btnCamToggle.setText(LanguageManager.get("room.cam_on"));
+                        btnCamToggle.setBackground(new Color(14, 165, 233));
+                        tcpClient.sendStateChange(captureService.isMuted(), false);
+
+                        Participant self = participantMap.get(selfUserId);
+                        if (self != null) {
+                            self.setCamMuted(false);
+                            ParticipantCard card = cardMap.get(selfUserId);
+                            if (card != null) card.updateState(self);
+                        }
+                    } else {
+                        isCamActive = false;
+                        btnCamToggle.setText(LanguageManager.get("room.cam_off"));
+                        btnCamToggle.setBackground(new Color(71, 85, 105));
+                    }
+                });
+            }, "Webcam-Starter-Thread").start();
+        } else {
+            stopWebcam();
         }
+    }
+
+    private void stopWebcam() {
+        webcamService.stop();
+        isCamActive = false;
+        SwingUtilities.invokeLater(() -> {
+            btnCamToggle.setText(LanguageManager.get("room.cam_off"));
+            btnCamToggle.setBackground(new Color(71, 85, 105));
+            Participant self = participantMap.get(selfUserId);
+            if (self != null) {
+                self.setCamMuted(true);
+                ParticipantCard card = cardMap.get(selfUserId);
+                if (card != null) {
+                    card.clearVideoFrame();
+                    card.updateState(self);
+                }
+            }
+        });
+        tcpClient.sendStateChange(captureService.isMuted(), true);
     }
 
     private void toggleScreenShare() {
@@ -777,6 +842,8 @@ public class RoomFrame extends JFrame implements TcpSignalingClient.SignalingLis
         if (pingTimer != null) pingTimer.stop();
         if (recDurationTimer != null) recDurationTimer.stop();
         stopScreenSharing();
+        webcamService.stop();
+        videoDecodePool.shutdownNow();
         if (screenShareDialog != null) { screenShareDialog.dispose(); screenShareDialog = null; }
         if (qosMonitorDialog != null) { qosMonitorDialog.stopMonitor(); qosMonitorDialog = null; }
         if (pollDialog != null) { pollDialog.dispose(); pollDialog = null; }
@@ -924,6 +991,26 @@ public class RoomFrame extends JFrame implements TcpSignalingClient.SignalingLis
                 screenShareDialog = new ScreenShareDialog(this);
             }
             screenShareDialog.updateFrame(base64Jpeg);
+        });
+    }
+
+    @Override
+    public void onVideoFrameReceived(String senderUserId, String base64Jpeg) {
+        if (senderUserId == null || base64Jpeg == null || base64Jpeg.isBlank()) return;
+        if (videoDecodePool.isShutdown()) return;
+        videoDecodePool.submit(() -> {
+            try {
+                byte[] bytes = Base64.getDecoder().decode(base64Jpeg);
+                BufferedImage img = ImageIO.read(new ByteArrayInputStream(bytes));
+                if (img != null) {
+                    SwingUtilities.invokeLater(() -> {
+                        ParticipantCard card = cardMap.get(senderUserId);
+                        if (card != null) {
+                            card.setVideoFrame(img);
+                        }
+                    });
+                }
+            } catch (Exception ignored) {}
         });
     }
 

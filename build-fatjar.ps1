@@ -16,8 +16,9 @@ $flatlaf = "C:\Users\LENOVO\.m2\repository\com\formdev\flatlaf\3.4.1\flatlaf-3.4
 $gson = "C:\Users\LENOVO\.m2\repository\com\google\code\gson\gson\2.10.1\gson-2.10.1.jar"
 $sqlite = "C:\Users\LENOVO\.m2\repository\org\xerial\sqlite-jdbc\3.45.1.0\sqlite-jdbc-3.45.1.0.jar"
 $slf4j = "C:\Users\LENOVO\.m2\repository\org\slf4j\slf4j-api\1.7.36\slf4j-api-1.7.36.jar"
+$opencv = "C:\Users\LENOVO\.m2\repository\org\openpnp\opencv\4.9.0-0\opencv-4.9.0-0.jar"
 
-$cp = "$flatlaf;$gson;$sqlite;$slf4j"
+$cp = "$flatlaf;$gson;$sqlite;$slf4j;$opencv"
 $javac = "C:\Program Files\Java\jdk-23\bin\javac.exe"
 $jar = "C:\Program Files\Java\jdk-23\bin\jar.exe"
 
@@ -30,7 +31,7 @@ if ($LASTEXITCODE -ne 0) {
 Remove-Item -Force sources.txt -ErrorAction SilentlyContinue
 Write-Host ">>> Compilation successful!"
 
-Write-Host ">>> Staging dependencies (FlatLaf, Gson, SQLite JDBC, SLF4J) for Fat JAR..."
+Write-Host ">>> Staging dependencies (FlatLaf, Gson, SQLite JDBC, SLF4J, OpenCV) for Fat JAR..."
 $staging = "target/staging"
 if (Test-Path $staging) {
     Remove-Item -Recurse -Force $staging
@@ -42,6 +43,10 @@ Push-Location $staging
 & $jar -xf $gson
 & $jar -xf $slf4j
 & $jar -xf $sqlite
+& $jar -xf $opencv
+
+# Keep Windows x64 + Linux x64 OpenCV natives, prune macOS/ARM/32-bit to keep Fat JAR compact
+Remove-Item -Force -Recurse "nu/pattern/opencv/osx", "nu/pattern/opencv/linux/ARMv8", "nu/pattern/opencv/windows/x86_32" -ErrorAction SilentlyContinue
 
 # Remove signature files & conflicting module-info
 Remove-Item -Force -Recurse "META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA", "module-info.class" -ErrorAction SilentlyContinue

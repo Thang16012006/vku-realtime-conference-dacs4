@@ -62,6 +62,7 @@ public class TcpSignalingClient {
         default void onWaitingRoomUpdate(boolean enabled, List<WaitingUser> waitingUsers) {}
         default void onPollUpdated(PollData poll) {}
         default void onRecordingStateChanged(boolean isRecording, String message, String fileName) {}
+        default void onVideoFrameReceived(String senderUserId, String base64Jpeg) {}
     }
 
     private final String serverHost;
@@ -245,6 +246,13 @@ public class TcpSignalingClient {
                 String base64 = msg.getPayload();
                 for (SignalingListener l : listeners) l.onScreenFrameReceived(base64);
             }
+            case VIDEO_FRAME -> {
+                String senderId = msg.getSenderId();
+                String base64 = msg.getPayload();
+                if (senderId != null && base64 != null) {
+                    for (SignalingListener l : listeners) l.onVideoFrameReceived(senderId, base64);
+                }
+            }
             case STATE_CHANGE -> {
                 Participant p = JsonUtils.fromJson(msg.getPayload(), Participant.class);
                 if (p != null) {
@@ -310,6 +318,11 @@ public class TcpSignalingClient {
     public void sendScreenFrame(String base64Jpeg) {
         if (userId == null || roomId == null) return;
         send(new ProtocolMessage(MessageType.SCREEN_FRAME, roomId, userId, base64Jpeg));
+    }
+
+    public void sendVideoFrame(String base64Jpeg) {
+        if (userId == null || roomId == null) return;
+        send(new ProtocolMessage(MessageType.VIDEO_FRAME, roomId, userId, base64Jpeg));
     }
 
     public void sendPing() {

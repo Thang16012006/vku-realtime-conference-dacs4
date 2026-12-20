@@ -18,6 +18,7 @@ public enum MessageType {
     CHAT_MESSAGE,       // Tin nhắn văn bản trong phòng (kèm bản dịch song ngữ nếu có)
     FILE_SHARED,        // Thông báo chia sẻ tệp tin tài liệu trong phòng (kèm link tải)
     SCREEN_FRAME,       // Khung hình chia sẻ màn hình trình chiếu thời gian thực
+    VIDEO_FRAME,        // Khung hình video Webcam thời gian thực của từng thành viên
     HOST_COMMAND,       // Lệnh từ chủ tọa: MUTE_ALL hoặc KICK
     KICKED,             // Thông báo bị chủ tọa mời ra khỏi phòng
 
