@@ -1,0 +1,26 @@
+# Build outputs & compiled binaries
+target/
+*.class
+vku-conference.jar
+
+# Runtime data, logs, uploads & recordings
+server.log
+data/
+uploads/
+recordings/
+
+# Temporary test & helper artifacts
+TestWebcam2.java
+TestWebcam2.class
+verify_pages.py
+extracted_template_media/
+report_generator/
+
+# IDE & OS files
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc

@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bảng điều khiển Máy chủ Hội thảo Trực tuyến VKU</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="app-container">
+        <!-- HEADER -->
+        <header class="header">
+            <div class="brand">
+                <div class="logo-badge">VKU</div>
+                <div>
+                    <h1>Hệ thống Hội thảo Trực tuyến Thời gian thực</h1>
+                    <p class="subtitle">Đồ án Cơ sở 4 • Web Server HTTP + TCP Signaling + UDP Audio + LAN Discovery + QoS Monitor</p>
+                </div>
+            </div>
+            <div class="header-right">
+                <span id="server-status" class="status-pill status-online">
+                    <span class="pulse-dot"></span> ĐANG HOẠT ĐỘNG
+                </span>
+                <button id="btn-refresh" class="btn btn-secondary" onclick="fetchData()">Làm mới</button>
+            </div>
+        </header>
+
+        <!-- STATS CARDS -->
+        <section class="stats-grid">
+            <div class="card stat-card">
+                <div class="stat-icon icon-uptime">⏱</div>
+                <div class="stat-info">
+                    <span class="stat-label">Thời gian chạy (Uptime)</span>
+                    <span id="stat-uptime" class="stat-value">00:00:00</span>
+                </div>
+            </div>
+            <div class="card stat-card">
+                <div class="stat-icon icon-rooms">🏢</div>
+                <div class="stat-info">
+                    <span class="stat-label">Phòng đang mở</span>
+                    <span id="stat-rooms" class="stat-value">0</span>
+                </div>
+            </div>
+            <div class="card stat-card">
+                <div class="stat-icon icon-clients">👥</div>
+                <div class="stat-info">
+                    <span class="stat-label">Client kết nối (TCP)</span>
+                    <span id="stat-clients" class="stat-value">0</span>
+                </div>
+            </div>
+            <div class="card stat-card">
+                <div class="stat-icon icon-udp">🎙</div>
+                <div class="stat-info">
+                    <span class="stat-label">Lưu lượng âm thanh (UDP)</span>
+                    <span id="stat-udp-rate" class="stat-value">0.0 pkt/s</span>
+                </div>
+            </div>
+            <div class="card stat-card">
+                <div class="stat-icon icon-ram">⚡</div>
+                <div class="stat-info">
+                    <span class="stat-label">Bộ nhớ JVM đã dùng</span>
+                    <span id="stat-memory" class="stat-value">0 / 0 MB</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- REALTIME QOS NETWORK CHARTS -->
+        <section class="qos-grid">
+            <div class="card chart-card">
+                <div class="chart-header">
+                    <h3>📈 Biểu đồ Lưu lượng UDP Audio (pkt/s &amp; KB/s)</h3>
+                    <span id="qos-udp-badge" class="badge">0.0 KB/s</span>
+                </div>
+                <canvas id="chart-udp" width="540" height="150"></canvas>
+            </div>
+            <div class="card chart-card">
+                <div class="chart-header">
+                    <h3>📊 Biểu đồ Băng thông TCP (KB/s) &amp; RAM JVM (MB)</h3>
+                    <span id="qos-tcp-badge" class="badge">TCP: 0.0 KB/s</span>
+                </div>
+                <canvas id="chart-tcp-ram" width="540" height="150"></canvas>
+            </div>
+        </section>
+
+        <!-- MAIN CONTENT: ROOMS & PORTS -->
+        <div class="content-grid">
+            <!-- ACTIVE ROOMS -->
+            <section class="card room-section">
+                <div class="section-header">
+                    <h2>Danh sách Phòng Hội thảo Đang mở</h2>
+                    <span id="rooms-count-badge" class="badge">0 phòng</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Mã phòng (ID)</th>
+                                <th>Tên phòng</th>
+                                <th>Thành viên</th>
+                                <th>Trạng thái &amp; Tính năng</th>
+                                <th>Thời gian tạo</th>
+                            </tr>
+                        </thead>
+                        <tbody id="rooms-table-body">
+                            <tr>
+                                <td colspan="5" class="text-center text-muted">Chưa có phòng hội thảo nào được tạo</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- SERVER PORTS & QUICK CREATE -->
+            <section class="card arch-section">
+                <h2>Cấu hình Cổng Mạng (Network Ports)</h2>
+                <div class="port-list">
+                    <div class="port-item">
+                        <span class="port-tag tag-http">HTTP</span>
+                        <div class="port-detail">
+                            <strong>Cổng <span id="port-http">8080</span></strong>
+                            <p>REST API, Chunked File SHA-256, Lịch sử &amp; Dashboard</p>
+                        </div>
+                    </div>
+                    <div class="port-item">
+                        <span class="port-tag tag-tcp">TCP</span>
+                        <div class="port-detail">
+                            <strong>Cổng <span id="port-tcp">8888</span></strong>
+                            <p>Báo hiệu, Phòng chờ, Live Poll, Chat &amp; Chia sẻ màn hình</p>
+                        </div>
+                    </div>
+                    <div class="port-item">
+                        <span class="port-tag tag-udp">UDP</span>
+                        <div class="port-detail">
+                            <strong>Cổng <span id="port-udp">9999</span></strong>
+                            <p>Truyền âm thanh PCM 16kHz &amp; Trộn ghi âm WAV</p>
+                        </div>
+                    </div>
+                    <div class="port-item">
+                        <span class="port-tag tag-disc">LAN</span>
+                        <div class="port-detail">
+                            <strong>UDP Broadcast <span id="port-disc">9998</span></strong>
+                            <p>Tự động dò tìm Máy chủ &amp; phòng họp trong mạng LAN</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="quick-create-box">
+                    <h3>Khởi tạo phòng nhanh qua Web API</h3>
+                    <form id="create-room-form" onsubmit="handleCreateRoom(event)">
+                        <input type="text" id="input-room-name" placeholder="Tên phòng (VD: Hội thảo VKU)" required>
+                        <input type="password" id="input-room-pin" placeholder="Mã PIN (tùy chọn)">
+                        <label class="checkbox-row">
+                            <input type="checkbox" id="input-waiting-room">
+                            <span>Bật Phòng chờ duyệt (Waiting Room)</span>
+                        </label>
+                        <button type="submit" class="btn btn-primary">Tạo phòng ngay</button>
+                    </form>
+                    <div id="create-result" class="alert-box hidden"></div>
+                </div>
+            </section>
+        </div>
+
+        <!-- REGISTERED USERS TABLE (SQLITE) -->
+        <section class="card history-section">
+            <div class="section-header">
+                <div>
+                    <h2>🗄 Danh sách Tài khoản đã đăng ký (SQLite - bảng <code>users</code>)</h2>
+                    <small id="sqlite-db-path" class="text-muted">CSDL: data/vku_conference.db</small>
+                </div>
+                <span id="users-count-badge" class="badge">0 tài khoản</span>
+            </div>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Tên đăng nhập</th>
+                            <th>Tên hiển thị</th>
+                            <th>Email</th>
+                            <th>Vai trò</th>
+                            <th>Ngày đăng ký</th>
+                            <th>Đăng nhập gần nhất</th>
+                            <th>Số lần ĐN</th>
+                            <th>Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody id="users-table-body">
+                        <tr>
+                            <td colspan="9" class="text-center text-muted">Đang tải danh sách tài khoản SQLite...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- MEETING HISTORY & RECORDINGS ARCHIVE -->
+        <section class="card history-section">
+            <div class="section-header">
+                <h2>🗂 Lịch sử Cuộc họp &amp; Bản ghi âm (.wav)</h2>
+                <span id="history-count-badge" class="badge">0 phiên họp</span>
+            </div>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Mã phòng</th>
+                            <th>Tên cuộc họp &amp; Chủ tọa</th>
+                            <th>Thời gian &amp; Thời lượng</th>
+                            <th>Thống kê</th>
+                            <th>Bản ghi âm cuộc họp (.wav)</th>
+                            <th>Biên bản</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-table-body">
+                        <tr>
+                            <td colspan="6" class="text-center text-muted">Chưa có lịch sử cuộc họp nào được lưu</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- FOOTER -->
+        <footer class="footer">
+            <p>Đồ án Cơ sở 4 • Ngành Công nghệ Thông tin • GVHD: ThS. Ngô Lê Quân</p>
+            <p>Trường Đại học Công nghệ Thông tin và Truyền thông Việt - Hàn (VKU) • 2026</p>
+        </footer>
+    </div>
+
+    <!-- MODAL XEM CHI TIẾT BIÊN BẢN CUỘC HỌP -->
+    <div id="history-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeHistoryModal()">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2 id="modal-title">Chi tiết Biên bản Cuộc họp</h2>
+                <button class="btn btn-secondary" onclick="closeHistoryModal()">✖ Đóng</button>
+            </div>
+            <div id="modal-body" class="modal-body"></div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
