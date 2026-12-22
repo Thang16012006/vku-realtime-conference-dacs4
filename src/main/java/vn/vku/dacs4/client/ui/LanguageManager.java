@@ -208,6 +208,8 @@ public class LanguageManager {
         vi.put("lobby.btn_create", "Tạo phòng mới");
         vi.put("lobby.language", "Ngôn ngữ:");
         vi.put("lobby.logout", "Đăng xuất");
+        vi.put("lobby.guest_badge", "👤 Chế độ Khách");
+        vi.put("lobby.btn_login_switch", "Đăng nhập");
 
         // Auth UI (Đăng nhập / Đăng ký SQLite)
         vi.put("auth.window_title", "Đăng nhập / Đăng ký - Hội thảo VKU");
@@ -223,6 +225,7 @@ public class LanguageManager {
         vi.put("auth.email", "Email (tùy chọn):");
         vi.put("auth.btn_login", "Đăng nhập ngay");
         vi.put("auth.btn_register", "Đăng ký & Vào sảnh chờ");
+        vi.put("auth.btn_guest", "👤 Tiếp tục với tư cách Khách (Không cần tài khoản)");
         vi.put("auth.hint", "Tài khoản quản trị mẫu: admin / 123456");
 
         // Room UI
@@ -281,6 +284,8 @@ public class LanguageManager {
         en.put("lobby.btn_create", "Create & Enter Room");
         en.put("lobby.language", "Language:");
         en.put("lobby.logout", "Logout");
+        en.put("lobby.guest_badge", "👤 Guest Mode");
+        en.put("lobby.btn_login_switch", "Sign In");
 
         // Auth UI (SQLite Login / Register)
         en.put("auth.window_title", "Login / Register - VKU Conference");
@@ -296,6 +301,7 @@ public class LanguageManager {
         en.put("auth.email", "Email (optional):");
         en.put("auth.btn_login", "Sign In Now");
         en.put("auth.btn_register", "Register & Continue");
+        en.put("auth.btn_guest", "👤 Continue as Guest (No Account Needed)");
         en.put("auth.hint", "Demo admin account: admin / 123456");
 
         // Room UI

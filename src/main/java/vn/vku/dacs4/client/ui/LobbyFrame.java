@@ -72,6 +72,7 @@ public class LobbyFrame extends JFrame {
     private final UserAccount loggedInUser;
     private final String initialServerIp;
     private final int initialHttpPort;
+    private JLabel lblAccountBadge;
     private JButton btnLogout;
 
     private JDialog waitingApprovalDialog;
@@ -85,9 +86,7 @@ public class LobbyFrame extends JFrame {
         this.initialServerIp = (serverIp != null && !serverIp.isBlank()) ? serverIp : "127.0.0.1";
         this.initialHttpPort = (httpPort > 0) ? httpPort : 8080;
         this.loggedInUser = loggedInUser;
-        if (loggedInUser != null) {
-            lastSessionUser = loggedInUser;
-        }
+        lastSessionUser = loggedInUser;
         lastSessionIp = this.initialServerIp;
         lastSessionPort = this.initialHttpPort;
         initUI();
@@ -112,15 +111,20 @@ public class LobbyFrame extends JFrame {
         JPanel accountLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         accountLeft.setOpaque(false);
         if (loggedInUser != null) {
-            JLabel lblAcc = new JLabel("👤 " + loggedInUser.getUsername());
-            lblAcc.setFont(new Font("Segoe UI", Font.BOLD, 12));
-            lblAcc.setForeground(new Color(56, 189, 248));
+            lblAccountBadge = new JLabel("👤 " + loggedInUser.getUsername());
+            lblAccountBadge.setFont(new Font("Segoe UI", Font.BOLD, 12));
+            lblAccountBadge.setForeground(new Color(56, 189, 248));
             btnLogout = new JButton(LanguageManager.get("lobby.logout"));
-            btnLogout.setFont(new Font("Segoe UI", Font.PLAIN, 11));
-            btnLogout.addActionListener(e -> logoutToAuth());
-            accountLeft.add(lblAcc);
-            accountLeft.add(btnLogout);
+        } else {
+            lblAccountBadge = new JLabel(LanguageManager.get("lobby.guest_badge"));
+            lblAccountBadge.setFont(new Font("Segoe UI", Font.ITALIC, 12));
+            lblAccountBadge.setForeground(new Color(148, 163, 184));
+            btnLogout = new JButton(LanguageManager.get("lobby.btn_login_switch"));
         }
+        btnLogout.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        btnLogout.addActionListener(e -> logoutToAuth());
+        accountLeft.add(lblAccountBadge);
+        accountLeft.add(btnLogout);
 
         JPanel langRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         langRight.setOpaque(false);
@@ -354,7 +358,10 @@ public class LobbyFrame extends JFrame {
         btnCreateRoom.setText(LanguageManager.get("lobby.btn_create"));
 
         if (btnLogout != null) {
-            btnLogout.setText(LanguageManager.get("lobby.logout"));
+            btnLogout.setText(LanguageManager.get(loggedInUser != null ? "lobby.logout" : "lobby.btn_login_switch"));
+        }
+        if (lblAccountBadge != null && loggedInUser == null) {
+            lblAccountBadge.setText(LanguageManager.get("lobby.guest_badge"));
         }
         if (cbLanguage.getSelectedItem() != LanguageManager.getCurrentLanguage()) {
             cbLanguage.setSelectedItem(LanguageManager.getCurrentLanguage());

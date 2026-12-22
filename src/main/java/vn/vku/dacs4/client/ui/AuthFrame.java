@@ -50,6 +50,7 @@ public class AuthFrame extends JFrame {
     private JLabel lblRegConfirm;
     private JPasswordField txtRegConfirm;
     private JButton btnRegister;
+    private JButton btnGuest;
 
     private JLabel lblHint;
     private LanguageManager.LanguageChangeListener langListener;
@@ -64,7 +65,7 @@ public class AuthFrame extends JFrame {
 
     private void initUI(String initialIp, String initialPort) {
         setTitle(LanguageManager.get("auth.window_title") + " - " + Constants.APP_NAME);
-        setSize(490, 565);
+        setSize(490, 615);
         setResizable(false);
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -217,6 +218,17 @@ public class AuthFrame extends JFrame {
         mainPanel.add(tabbedPane);
         mainPanel.add(Box.createVerticalStrut(10));
 
+        // 3B. Nút vào nhanh bằng tư cách Khách (Không cần tài khoản)
+        btnGuest = new JButton(LanguageManager.get("auth.btn_guest"));
+        btnGuest.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        btnGuest.setBackground(new Color(51, 65, 85));
+        btnGuest.setForeground(new Color(226, 232, 240));
+        btnGuest.setAlignmentX(Component.CENTER_ALIGNMENT);
+        btnGuest.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+        btnGuest.addActionListener(e -> continueAsGuest());
+        mainPanel.add(btnGuest);
+        mainPanel.add(Box.createVerticalStrut(8));
+
         // 4. Gợi ý nhỏ
         lblHint = new JLabel(LanguageManager.get("auth.hint"));
         lblHint.setFont(new Font("Segoe UI", Font.ITALIC, 11));
@@ -254,6 +266,7 @@ public class AuthFrame extends JFrame {
         lblRegPass.setText(LanguageManager.get("auth.password"));
         lblRegConfirm.setText(LanguageManager.get("auth.confirm_password"));
         btnRegister.setText(LanguageManager.get("auth.btn_register"));
+        if (btnGuest != null) btnGuest.setText(LanguageManager.get("auth.btn_guest"));
         lblHint.setText(LanguageManager.get("auth.hint"));
 
         if (cbLanguage.getSelectedItem() != LanguageManager.getCurrentLanguage()) {
@@ -385,6 +398,16 @@ public class AuthFrame extends JFrame {
         }).start();
     }
 
+    private void continueAsGuest() {
+        String serverIp = txtServerIp.getText().trim();
+        if (serverIp.isEmpty()) serverIp = "127.0.0.1";
+        int httpPort = 8080;
+        try {
+            httpPort = Integer.parseInt(txtServerPort.getText().trim());
+        } catch (NumberFormatException ignored) {}
+        proceedToLobby(serverIp, httpPort, null);
+    }
+
     private void proceedToLobby(String serverIp, int httpPort, UserAccount user) {
         if (langListener != null) {
             LanguageManager.removeListener(langListener);
@@ -397,6 +420,7 @@ public class AuthFrame extends JFrame {
     private void setButtonsEnabled(boolean enabled) {
         btnLogin.setEnabled(enabled);
         btnRegister.setEnabled(enabled);
+        if (btnGuest != null) btnGuest.setEnabled(enabled);
     }
 
     private JPanel createSectionCard(String title) {
